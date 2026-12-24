@@ -528,6 +528,44 @@ const appendChurnFacetParams = (
 // query key resets cleanly on any filter/sort/batch change).
 const DEFAULT_CHURN_SCORES_BATCH_SIZE = 25;
 
+const fetchChurnScoresPage = ({
+    projectUuid,
+    filters,
+    limit,
+    offset,
+}: {
+    projectUuid: string;
+    filters?: Protopie.ChurnScoreLatestFilters;
+    limit: number;
+    offset: number;
+}) => {
+    const params = new URLSearchParams();
+    if (filters?.riskBand) params.set('riskBand', filters.riskBand);
+    if (filters?.configUuid) {
+        params.set('configUuid', filters.configUuid);
+    }
+    if (filters?.minScore !== undefined) {
+        params.set('minScore', String(filters.minScore));
+    }
+    if (filters?.maxScore !== undefined) {
+        params.set('maxScore', String(filters.maxScore));
+    }
+    if (filters?.namespace) params.set('namespace', filters.namespace);
+    if (filters?.search) params.set('search', filters.search);
+    appendChurnFacetParams(params, filters);
+    if (filters?.sortBy) params.set('sortBy', filters.sortBy);
+    if (filters?.sortDirection) {
+        params.set('sortDirection', filters.sortDirection);
+    }
+    params.set('limit', String(limit));
+    params.set('offset', String(offset));
+
+    return lightdashApi<AnyType>({
+        method: 'GET',
+        url: `/projects/${projectUuid}/protopie/churn/scores/latest?${params.toString()}`,
+    }) as Promise<Protopie.ChurnScore[]>;
+};
+
 export const useProtopieChurnScores = ({
     projectUuid,
     filters,
@@ -546,32 +584,55 @@ export const useProtopieChurnScores = ({
             lastPage.length === batchSize
                 ? allPages.length * batchSize
                 : undefined,
-        queryFn: ({ pageParam = 0 }) => {
-            const params = new URLSearchParams();
-            if (filters?.riskBand) params.set('riskBand', filters.riskBand);
-            if (filters?.configUuid) {
-                params.set('configUuid', filters.configUuid);
-            }
-            if (filters?.minScore !== undefined) {
-                params.set('minScore', String(filters.minScore));
-            }
-            if (filters?.maxScore !== undefined) {
-                params.set('maxScore', String(filters.maxScore));
-            }
-            if (filters?.namespace) params.set('namespace', filters.namespace);
-            if (filters?.search) params.set('search', filters.search);
-            appendChurnFacetParams(params, filters);
-            if (filters?.sortBy) params.set('sortBy', filters.sortBy);
-            if (filters?.sortDirection) {
-                params.set('sortDirection', filters.sortDirection);
-            }
-            params.set('limit', String(batchSize));
-            params.set('offset', String(pageParam));
+        queryFn: ({ pageParam = 0 }) =>
+            fetchChurnScoresPage({
+                projectUuid: projectUuid ?? '',
+                filters,
+                limit: batchSize,
+                offset: pageParam,
+            }),
+    });
+};
 
-            return lightdashApi<AnyType>({
-                method: 'GET',
-                url: `/projects/${projectUuid}/protopie/churn/scores/latest?${params.toString()}`,
-            }) as Promise<Protopie.ChurnScore[]>;
+// The backend caps `limit` at 500 per request (ChurnScoreModel.listLatestScores).
+const CHURN_SCORES_EXPORT_PAGE_SIZE = 500;
+
+/**
+ * Fetches every row matching `filters` (ignoring the on-screen "Rows" batch
+ * size), in the same sort order as the list. Pages sequentially by offset.
+ */
+const fetchAllChurnScores = async (
+    projectUuid: string,
+    filters: Protopie.ChurnScoreLatestFilters,
+): Promise<Protopie.ChurnScore[]> => {
+    const rows: Protopie.ChurnScore[] = [];
+    for (let offset = 0; ; offset += CHURN_SCORES_EXPORT_PAGE_SIZE) {
+        // eslint-disable-next-line no-await-in-loop
+        const batch = await fetchChurnScoresPage({
+            projectUuid,
+            filters,
+            limit: CHURN_SCORES_EXPORT_PAGE_SIZE,
+            offset,
+        });
+        rows.push(...batch);
+        if (batch.length < CHURN_SCORES_EXPORT_PAGE_SIZE) return rows;
+    }
+};
+
+export const useExportProtopieChurnScores = (projectUuid?: string) => {
+    const { showToastApiError } = useToaster();
+    return useMutation<
+        Protopie.ChurnScore[],
+        ApiError,
+        Protopie.ChurnScoreLatestFilters
+    >({
+        mutationFn: (filters) =>
+            fetchAllChurnScores(projectUuid ?? '', filters),
+        onError: ({ error }) => {
+            showToastApiError({
+                title: 'Failed to export churn scores',
+                apiError: error,
+            });
         },
     });
 };
