@@ -21,11 +21,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useProjectUuid } from '../hooks/useProjectUuid';
 import {
+    useExportProtopieChurnScores,
     useProtopieChurnConfigs,
     useProtopieChurnScoreFilterOptions,
     useProtopieChurnPageView,
     useProtopieChurnScores,
 } from './api';
+import { downloadChurnScoresCsv } from './churnCsv';
 import { buildFacetData, facetValueLabel } from './churnFacetData';
 import ProtopieChurnScoreMethodCards from './ProtopieChurnScoreMethodCards';
 import classes from './ProtopieFormsPage.module.css';
@@ -187,6 +189,7 @@ const ProtopieChurnScoresPage = () => {
     );
     const scores = useProtopieChurnScores({ projectUuid, filters });
     const { fetchNextPage, hasNextPage, isFetchingNextPage } = scores;
+    const exportScores = useExportProtopieChurnScores(projectUuid);
 
     // Pick a valid rubric once configs load: keep the URL's config only if it's
     // actually accessible, otherwise fall back to the first — so a stale/deleted
@@ -377,7 +380,21 @@ const ProtopieChurnScoresPage = () => {
                             rubric.
                         </Text>
                     </Stack>
-                    <Badge variant="light">{rows.length}</Badge>
+                    <Group gap="sm">
+                        <Badge variant="light">{rows.length}</Badge>
+                        <Button
+                            variant="default"
+                            size="xs"
+                            loading={exportScores.isLoading}
+                            onClick={() =>
+                                exportScores.mutate(filters, {
+                                    onSuccess: downloadChurnScoresCsv,
+                                })
+                            }
+                        >
+                            Export CSV
+                        </Button>
+                    </Group>
                 </Group>
 
                 <ProtopieSectionTabs />
