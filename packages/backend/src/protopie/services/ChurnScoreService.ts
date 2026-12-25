@@ -824,7 +824,7 @@ export class ChurnScoreService extends BaseService {
             : '';
         const sql = `
             SELECT DISTINCT event_name
-            FROM ${schema}.dim_product_all_events
+            FROM ${schema}.${EVENT_USAGE_MART}
             WHERE event_name IS NOT NULL
               ${searchPredicate}
             ORDER BY event_name
